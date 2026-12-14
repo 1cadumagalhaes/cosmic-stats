@@ -784,10 +784,17 @@ mod tests {
             "the hottest reading covers CPU, GPU and disks"
         );
         assert!(out.gpu_temp_c.is_some(), "NVML telemetry must be merged in");
-        assert!(
-            out.max_fan_rpm.is_none(),
-            "this host reports no fan RPM, got {:?}",
-            out.max_fan_rpm
+        let expected_max_fan = out
+            .readings
+            .iter()
+            .filter(|reading| {
+                reading.kind == SensorKind::Fan && !reading.id.starts_with(NVML_ID_PREFIX)
+            })
+            .map(|reading| reading.value)
+            .reduce(f32::max);
+        assert_eq!(
+            out.max_fan_rpm, expected_max_fan,
+            "max_fan_rpm must come strictly from hwmon RPM readings, never GPU fan %"
         );
 
         println!(
@@ -807,17 +814,26 @@ mod tests {
                 .join(", ")
         );
 
-        if Path::new("/sys/class/hwmon/hwmon0/name").exists() {
+        let driver_names: Vec<String> = hwmon_dirs()
+            .into_iter()
+            .filter_map(|dir| read_trim(&dir.join("name")))
+            .collect();
+        if driver_names
+            .iter()
+            .any(|driver| matches!(driver.as_str(), "k10temp" | "coretemp" | "zenpower"))
+        {
             assert!(
                 out.readings
                     .iter()
                     .any(|reading| reading.kind == SensorKind::CpuTemp),
-                "k10temp must classify as a CPU temperature: {:?}",
+                "CPU hwmon driver must classify as a CPU temperature: {:?}",
                 out.readings
                     .iter()
                     .map(|reading| (&reading.group, &reading.label))
                     .collect::<Vec<_>>()
             );
+        }
+        if driver_names.iter().any(|driver| driver == "nvme") {
             assert!(
                 out.readings
                     .iter()
