@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <title>Cosmic Stats</title>
+  <rect x="1.75" y="3.75" width="20.5" height="16.5" rx="3.25" ry="3.25"
+        fill="none" stroke="#8b93a1" stroke-width="1.5"/>
+  <polyline points="3.75,13.5 7.25,13.5 9.25,8.25 12,17.25 14.5,11 16.25,13.5 20.25,13.5"
+            fill="none" stroke="#4fa3f7" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
