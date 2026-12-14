@@ -1,0 +1,7 @@
+CpuPage 1.0 CpuPage.qml
+RamPage 1.0 RamPage.qml
+GpuPage 1.0 GpuPage.qml
+DiskPage 1.0 DiskPage.qml
+NetworkPage 1.0 NetworkPage.qml
+SensorsPage 1.0 SensorsPage.qml
+SettingsPage 1.0 SettingsPage.qml
