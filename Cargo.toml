@@ -6,14 +6,23 @@ description = "Modular system monitor applet for the COSMIC desktop, inspired by
 license = "MIT"
 repository = "https://github.com/1cadumagalhaes/cosmic-stats"
 
+[lib]
+name = "cosmic_stats"
+path = "src/lib.rs"
+
 [[bin]]
 name = "cosmic-stats-applet"
 path = "src/main.rs"
+
+[[bin]]
+name = "cosmic-stats-sampler"
+path = "src/bin/cosmic-stats-sampler.rs"
 
 [dependencies]
 libcosmic = { git = "https://github.com/pop-os/libcosmic.git", rev = "3479b2fdd44c91d573628afd28888beefbb62ddc", default-features = false, features = ["applet", "applet-token", "dbus-config", "tokio", "multi-window", "wayland", "winit"] }
 nvml-wrapper = "0.13"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 toml = "1"
 libc = "0.2"
 tracing = "0.1"

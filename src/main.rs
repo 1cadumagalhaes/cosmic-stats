@@ -5,11 +5,9 @@
 //! it, and [`app::CosmicStatsApp`] owns the tick loop that connects the two.
 
 mod app;
-mod config;
-mod format;
-mod message;
-mod metrics;
 mod ui;
+
+pub use cosmic_stats::{config, format, message, metrics};
 
 fn main() -> cosmic::iced::Result {
     tracing_subscriber::fmt()

@@ -1,0 +1,181 @@
+{
+  "schemaVersion": 1,
+  "id": "1cadumagalhaes.cosmic-stats",
+  "name": "Cosmic Stats",
+  "version": "0.1.0",
+  "author": "1cadumagalhaes",
+  "license": "MIT",
+  "description": "Modular system monitor for the Omarchy bar, ported from the COSMIC applet: CPU, RAM, GPU, disk, network and sensors with mono/theme readouts, history charts and per-module popups.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "omarchy/BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Cosmic Stats",
+    "description": "A modular system monitor: CPU, RAM, GPU, disk, network and sensors as compact bar readouts with a detailed popup and in-panel settings.",
+    "category": "System",
+    "aliases": [
+      "cosmic-stats",
+      "stats",
+      "system-monitor",
+      "activity-monitor",
+      "sysmon",
+      "monitor",
+      "cpu",
+      "ram",
+      "gpu",
+      "disk",
+      "network",
+      "sensors",
+      "temperature"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "moduleOrder": "cpu,ram,gpu,disk,network,sensors",
+      "enabled": "cpu,ram,gpu,disk",
+      "cpuStyle": "Mini",
+      "ramStyle": "Mini",
+      "gpuStyle": "Mini",
+      "diskStyle": "Mini",
+      "networkStyle": "IoTwoRow",
+      "sensorsStyle": "Mini",
+      "showLabel": true,
+      "perCoreBars": true,
+      "diskMiniMetric": "Usage",
+      "colorMode": "Monochrome",
+      "highLoadAccent": true,
+      "updateIntervalSecs": 1,
+      "selectedNetworkIface": "",
+      "selectedDiskDevice": "",
+      "popupTopProcesses": 8
+    },
+    "schema": [
+      {
+        "key": "moduleOrder",
+        "type": "string",
+        "label": "Module order",
+        "description": "Comma-separated order of modules in the bar: cpu, ram, gpu, disk, network, sensors.",
+        "defaultValue": "cpu,ram,gpu,disk,network,sensors"
+      },
+      {
+        "key": "enabled",
+        "type": "string",
+        "label": "Enabled modules",
+        "description": "Comma-separated list of modules shown in the bar.",
+        "defaultValue": "cpu,ram,gpu,disk"
+      },
+      {
+        "key": "cpuStyle",
+        "type": "enum",
+        "label": "CPU style",
+        "options": ["Mini", "MiniChart", "LineChart", "BarChart"],
+        "defaultValue": "Mini"
+      },
+      {
+        "key": "ramStyle",
+        "type": "enum",
+        "label": "RAM style",
+        "options": ["Mini", "MiniChart", "LineChart", "BarChart"],
+        "defaultValue": "Mini"
+      },
+      {
+        "key": "gpuStyle",
+        "type": "enum",
+        "label": "GPU style",
+        "options": ["Mini", "MiniChart", "LineChart", "BarChart"],
+        "defaultValue": "Mini"
+      },
+      {
+        "key": "diskStyle",
+        "type": "enum",
+        "label": "Disk style",
+        "options": ["Mini", "IoTwoRow", "MiniChart", "LineChart", "BarChart"],
+        "defaultValue": "Mini"
+      },
+      {
+        "key": "networkStyle",
+        "type": "enum",
+        "label": "Network style",
+        "options": ["IoTwoRow", "Mini", "MiniChart", "LineChart"],
+        "defaultValue": "IoTwoRow"
+      },
+      {
+        "key": "sensorsStyle",
+        "type": "enum",
+        "label": "Sensors style",
+        "options": ["Mini", "LineChart"],
+        "defaultValue": "Mini"
+      },
+      {
+        "key": "showLabel",
+        "type": "boolean",
+        "label": "Show module labels",
+        "description": "Show the short label above each value (CPU, RAM, GPU, SSD, NET, TMP).",
+        "defaultValue": true
+      },
+      {
+        "key": "perCoreBars",
+        "type": "boolean",
+        "label": "Per-core CPU bars",
+        "description": "Draw one bar per logical core when the CPU uses the BarChart style.",
+        "defaultValue": true
+      },
+      {
+        "key": "diskMiniMetric",
+        "type": "enum",
+        "label": "Disk Mini shows",
+        "options": ["Usage", "Throughput"],
+        "defaultValue": "Usage"
+      },
+      {
+        "key": "colorMode",
+        "type": "enum",
+        "label": "Color mode",
+        "options": ["Monochrome", "Utilization", "Colored"],
+        "defaultValue": "Monochrome"
+      },
+      {
+        "key": "highLoadAccent",
+        "type": "boolean",
+        "label": "High-load accent",
+        "description": "Tint a monochrome readout amber at 85% and red at 95%.",
+        "defaultValue": true
+      },
+      {
+        "key": "updateIntervalSecs",
+        "type": "integer",
+        "label": "Update interval (seconds)",
+        "min": 1,
+        "max": 10,
+        "step": 1,
+        "defaultValue": 1
+      },
+      {
+        "key": "selectedNetworkIface",
+        "type": "string",
+        "label": "Network interface",
+        "description": "Pin an interface by name; empty follows the default route.",
+        "defaultValue": ""
+      },
+      {
+        "key": "selectedDiskDevice",
+        "type": "string",
+        "label": "Disk device",
+        "description": "Pin a disk or mount point; empty follows / and sums all disks.",
+        "defaultValue": ""
+      },
+      {
+        "key": "popupTopProcesses",
+        "type": "integer",
+        "label": "Top processes",
+        "min": 1,
+        "max": 20,
+        "step": 1,
+        "defaultValue": 8
+      }
+    ]
+  }
+}
