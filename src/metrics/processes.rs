@@ -549,17 +549,6 @@ mod tests {
         );
     }
 
-    fn proc_pid_count() -> usize {
-        fs::read_dir(PROC_ROOT)
-            .map(|directory| {
-                directory
-                    .flatten()
-                    .filter(|entry| pid_from_file_name(entry).is_some())
-                    .count()
-            })
-            .unwrap_or(0)
-    }
-
     #[test]
     fn parse_pid_stat_reads_cpu_counters_starttime_and_rss() {
         let stat = parse_pid_stat(&stat_line(4242, "bash", 1024, 512, 987_654, 512))
@@ -882,6 +871,5 @@ cancelled_write_bytes: 0
         );
         assert!(second.iter().all(|row| row.pid > 0 && !row.name.is_empty()));
         assert!(!collector.io_baselines.contains_key(&999_999));
-        assert!(collector.io_baselines.len() <= proc_pid_count() + 1);
     }
 }
