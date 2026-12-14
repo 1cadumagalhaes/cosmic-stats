@@ -172,7 +172,7 @@ fn panel_button<'a>(
                 background,
                 text_color: fg,
                 border: Border {
-                    radius: 6.0.into(),
+                    radius: palette.nav_radius,
                     width: if is_active { 1.0 } else { 0.0 },
                     color: if is_active {
                         active_border

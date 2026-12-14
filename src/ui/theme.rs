@@ -7,6 +7,7 @@
 
 use cosmic::Theme;
 use cosmic::iced::Color;
+use cosmic::iced::border::Radius;
 
 use crate::config::{ColorMode, ModuleKind};
 
@@ -23,6 +24,20 @@ pub struct UiPalette {
     pub card_border: Color,
     pub track_bg: Color,
     pub accent: Color,
+    /// Card surfaces: libcosmic's `Container::Card` / list surfaces use
+    /// `radius_s`.
+    pub card_radius: Radius,
+    /// Compact tiles inside cards (load chips): libcosmic's small widget
+    /// containers use `radius_xs`.
+    pub tile_radius: Radius,
+    /// Badges and chips: `radius_xs`, matching small widgets.
+    pub badge_radius: Radius,
+    /// Pill buttons and segmented controls: libcosmic's standard buttons and
+    /// horizontal segmented selections use `radius_xl`.
+    pub pill_radius: Radius,
+    /// Navigation rows, reorder buttons and panel buttons: libcosmic's
+    /// `NavToggle` / `MenuItem` / list items use `radius_s`.
+    pub nav_radius: Radius,
 }
 
 impl UiPalette {
@@ -33,6 +48,12 @@ impl UiPalette {
         let is_dark = cosmic.is_dark;
         let fg: Color = cosmic.on_bg_color().into();
         let accent: Color = cosmic.accent_color().into();
+        let corners = cosmic.corner_radii;
+        let card_radius: Radius = corners.radius_s.into();
+        let tile_radius: Radius = corners.radius_xs.into();
+        let badge_radius: Radius = corners.radius_xs.into();
+        let pill_radius: Radius = corners.radius_xl.into();
+        let nav_radius: Radius = corners.radius_s.into();
 
         let fg_muted = Color {
             a: (fg.a * 0.62).clamp(0.0, 1.0),
@@ -68,6 +89,11 @@ impl UiPalette {
             card_border,
             track_bg,
             accent,
+            card_radius,
+            tile_radius,
+            badge_radius,
+            pill_radius,
+            nav_radius,
         }
     }
 
@@ -275,6 +301,73 @@ mod tests {
             UiPalette::color_to_hex(colored.module_color(ModuleKind::Sensors, 10.0)),
             "#FB7185"
         );
+    }
+
+    #[test]
+    fn palette_corner_radii_derive_from_theme_tokens() {
+        for theme in [Theme::dark(), Theme::light()] {
+            let palette = UiPalette::from_theme(&theme, ColorMode::Monochrome, false);
+            let corners = theme.cosmic().corner_radii;
+
+            assert_eq!(palette.card_radius, Radius::from(corners.radius_s));
+            assert_eq!(palette.tile_radius, Radius::from(corners.radius_xs));
+            assert_eq!(palette.badge_radius, Radius::from(corners.radius_xs));
+            assert_eq!(palette.pill_radius, Radius::from(corners.radius_xl));
+            assert_eq!(palette.nav_radius, Radius::from(corners.radius_s));
+        }
+    }
+
+    #[test]
+    fn palette_corner_radii_change_with_system_roundness() {
+        let mut cosmic = cosmic::theme::CosmicTheme::dark_default();
+        cosmic.corner_radii =
+            cosmic::cosmic_theme::CornerRadii::from(cosmic::cosmic_theme::Roundness::Square);
+        let square_theme = Theme::custom(std::sync::Arc::new(cosmic));
+        let square = UiPalette::from_theme(&square_theme, ColorMode::Colored, false);
+
+        let mut cosmic = cosmic::theme::CosmicTheme::dark_default();
+        cosmic.corner_radii =
+            cosmic::cosmic_theme::CornerRadii::from(cosmic::cosmic_theme::Roundness::Round);
+        let round_theme = Theme::custom(std::sync::Arc::new(cosmic));
+        let round = UiPalette::from_theme(&round_theme, ColorMode::Colored, false);
+
+        assert_eq!(
+            square.card_radius,
+            Radius::from(square_theme.cosmic().corner_radii.radius_s)
+        );
+        assert_eq!(
+            square.pill_radius,
+            Radius::from(square_theme.cosmic().corner_radii.radius_xl)
+        );
+        assert_ne!(square.card_radius, round.card_radius);
+        assert_ne!(square.pill_radius, round.pill_radius);
+        assert_eq!(round.card_radius, round.nav_radius);
+    }
+
+    #[test]
+    fn there_are_no_hard_coded_radii_in_ui_surfaces() {
+        let needle = concat!("radius", ": ");
+        for (file, source) in [
+            ("ui/popup.rs", include_str!("popup.rs")),
+            ("ui/panel.rs", include_str!("panel.rs")),
+        ] {
+            let mut radius_styles = 0usize;
+            for (index, line) in source.lines().enumerate() {
+                if let Some((_, value)) = line.split_once(needle) {
+                    radius_styles += 1;
+                    assert!(
+                        value.trim_start().starts_with("palette."),
+                        "{file}:{} hard-codes a corner radius instead of using the palette: {}",
+                        index + 1,
+                        line.trim()
+                    );
+                }
+            }
+            assert!(
+                radius_styles > 0,
+                "{file} should render rounded surfaces from the palette"
+            );
+        }
     }
 
     #[test]

@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use cosmic::app::{Core, Task};
@@ -21,13 +22,15 @@ use crate::metrics::types::MetricsSnapshot;
 use crate::ui::panel;
 use crate::ui::popup::{self, PopupUiState, popup_scroll_id};
 
-/// Popup width leaves room for the 356 px card row plus the container border;
-/// the height band keeps a short page from collapsing and a long one from
-/// outgrowing the panel it drops from.
+/// Popup width leaves room for the 356 px card row plus the container border.
+/// The height band is derived from the output's logical height in
+/// [`popup_height_budget_for_applet`].
 const POPUP_MIN_WIDTH: f32 = 356.0;
 const POPUP_MAX_WIDTH: f32 = 380.0;
-const POPUP_MIN_HEIGHT: f32 = 200.0;
-const POPUP_MAX_HEIGHT: f32 = 800.0;
+
+/// Logical height of the output this applet's panel is on, learned from
+/// Wayland output events (`OutputInfo::logical_size`). Zero means unknown.
+static OBSERVED_OUTPUT_HEIGHT_BITS: AtomicU32 = AtomicU32::new(0);
 
 /// Monitors we can hand the "full picture" button to, most capable first.
 const SYSTEM_MONITORS: &[&str] = &[
@@ -96,8 +99,14 @@ impl Application for CosmicStatsApp {
         // Reading `update_interval_secs` here is what makes the Settings slider
         // work: iced rebuilds the subscription when the returned duration
         // changes.
-        cosmic::iced::time::every(Duration::from_secs(self.config.update_interval_secs))
-            .map(|_| Message::Tick)
+        let tick = cosmic::iced::time::every(Duration::from_secs(self.config.update_interval_secs))
+            .map(|_| Message::Tick);
+        // libcosmic's iced backend does not implement `current_monitor` on
+        // Wayland, so `window::monitor_size` always returns `None`. Wayland
+        // output events still reach the application and carry the output's
+        // logical size, which is what the popup budget is derived from.
+        let outputs = cosmic::iced::event::listen_with(observe_output_event);
+        Subscription::batch([tick, outputs])
     }
 
     fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
@@ -258,12 +267,14 @@ impl Application for CosmicStatsApp {
 
     fn view_window(&self, _id: window::Id) -> Element<'_, Self::Message> {
         let theme = cosmic::theme::active();
+        let budget = popup_height_budget_for_applet(self);
         let content = popup::view_popup(
             &self.snapshot,
             &self.config,
             &self.popup_ui,
             self.active_view,
             self.has_system_monitor,
+            budget.max_body_height,
             &theme,
         );
 
@@ -337,11 +348,12 @@ impl CosmicStatsApp {
                     .core
                     .applet
                     .get_popup_settings(parent, id, None, None, None);
+                let budget = popup_height_budget_for_applet(app);
                 settings.positioner.size_limits = Limits::NONE
                     .min_width(POPUP_MIN_WIDTH)
                     .max_width(POPUP_MAX_WIDTH)
-                    .min_height(POPUP_MIN_HEIGHT)
-                    .max_height(POPUP_MAX_HEIGHT);
+                    .min_height(popup::POPUP_MIN_HEIGHT)
+                    .max_height(budget.max_window_height);
                 settings
             },
             // No explicit view: the window renders through `view_window`, so it
@@ -351,6 +363,75 @@ impl CosmicStatsApp {
 
         cosmic::task::message(cosmic::Action::Surface(action))
     }
+}
+
+/// Popup height budget for the output the applet's panel is on, combining the
+/// observed output height with the space the panel bar itself occupies.
+fn popup_height_budget_for_applet(app: &CosmicStatsApp) -> popup::PopupHeightBudget {
+    let applet = &app.core.applet;
+    let reserve = popup::panel_reserve_height(
+        applet.is_horizontal(),
+        f32::from(applet.suggested_size(true).1),
+        f32::from(applet.suggested_padding(true).1),
+    );
+    popup::popup_height_budget(observed_output_height(), reserve)
+}
+
+/// Logical height of the applet's output when the compositor has reported it.
+fn observed_output_height() -> Option<f32> {
+    let bits = OBSERVED_OUTPUT_HEIGHT_BITS.load(Ordering::Relaxed);
+    if bits == 0 {
+        return None;
+    }
+    let height = f32::from_bits(bits);
+    (height.is_finite() && height > 0.0).then_some(height)
+}
+
+/// Records a newer output height, returning whether it changed the budget.
+fn record_output_height(height: f32) -> bool {
+    if !height.is_finite() || height <= 0.0 {
+        return false;
+    }
+    let bits = height.to_bits();
+    OBSERVED_OUTPUT_HEIGHT_BITS.swap(bits, Ordering::Relaxed) != bits
+}
+
+/// Watches Wayland output events for the applet's panel output. A changed
+/// logical height wakes the applet with a tick so the popup re-lays out with
+/// the new budget.
+fn observe_output_event(
+    event: cosmic::iced::Event,
+    _status: cosmic::iced::event::Status,
+    _window: window::Id,
+) -> Option<Message> {
+    use cosmic::iced::event::{PlatformSpecific, wayland};
+
+    let cosmic::iced::Event::PlatformSpecific(PlatformSpecific::Wayland(wayland::Event::Output(
+        output_event,
+        _,
+    ))) = event
+    else {
+        return None;
+    };
+
+    let info = match output_event {
+        wayland::OutputEvent::Created(Some(info)) | wayland::OutputEvent::InfoUpdate(info) => info,
+        wayland::OutputEvent::Created(None) | wayland::OutputEvent::Removed => return None,
+    };
+
+    let applet_output = std::env::var("COSMIC_PANEL_OUTPUT").unwrap_or_default();
+    if !popup::output_matches_applet(info.name.as_deref(), &applet_output) {
+        return None;
+    }
+
+    let current_mode = info
+        .modes
+        .iter()
+        .find(|mode| mode.current)
+        .map(|mode| mode.dimensions);
+    let height = popup::output_logical_height(info.logical_size, current_mode, info.scale_factor)?;
+
+    record_output_height(height).then_some(Message::Tick)
 }
 
 fn destroy_popup(id: window::Id) -> Task<Message> {

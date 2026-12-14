@@ -35,6 +35,122 @@ const POPUP_WIDTH: f32 = 356.0;
 const CARD_INNER_WIDTH: f32 = 312.0;
 const DONUT_SIZE: f32 = 76.0;
 
+/// Smallest outer popup height worth showing; the window grows past its
+/// content up to the output's available height.
+pub const POPUP_MIN_HEIGHT: f32 = 200.0;
+/// Height budget used before the compositor reports the output's logical size.
+const POPUP_FALLBACK_MAX_HEIGHT: f32 = 800.0;
+/// libcosmic's `Context::popup_container` caps its autosize container at 1000
+/// logical px, so the popup window cannot show more than this anyway.
+const POPUP_WINDOW_MAX_HEIGHT: f32 = 1000.0;
+/// Space outside the scrollable body: the tab header (`10 + 4` padding and a
+/// 22 px row), the 6 px column gap, the 1 px popup border and a little slack.
+const POPUP_CHROME_HEIGHT: f32 = 56.0;
+/// The panel bar's own padding (cosmic-panel defaults to 4 px on each side).
+const PANEL_BAR_PADDING: f32 = 8.0;
+/// Gap between the panel and the popup (libcosmic offsets popups by 4 px) plus
+/// slack for rounded corners and shadows.
+const POPUP_OUTER_MARGIN: f32 = 12.0;
+/// Smallest scrollable body viewport that still shows a useful slice of content.
+const POPUP_MIN_BODY_HEIGHT: f32 = POPUP_MIN_HEIGHT - POPUP_CHROME_HEIGHT;
+
+/// Height split for a popup opened on an output.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PopupHeightBudget {
+    /// Outer window height cap (also handed to the Wayland positioner).
+    pub max_window_height: f32,
+    /// Scrollable body height cap, leaving room for the popup chrome.
+    pub max_body_height: f32,
+}
+
+/// Height the panel bar and popup margin leave unavailable to a popup on the
+/// applet's output. A vertical (left/right) panel consumes width, not height,
+/// so only the outer margin is reserved on that axis.
+#[must_use]
+pub fn panel_reserve_height(
+    is_horizontal: bool,
+    applet_icon_size: f32,
+    applet_padding: f32,
+) -> f32 {
+    let clamp_nonnegative = |value: f32| {
+        if value.is_finite() {
+            value.max(0.0)
+        } else {
+            0.0
+        }
+    };
+    let icon = clamp_nonnegative(applet_icon_size);
+    let padding = clamp_nonnegative(applet_padding);
+    let panel = if is_horizontal {
+        icon + 2.0 * padding + PANEL_BAR_PADDING
+    } else {
+        0.0
+    };
+    panel + POPUP_OUTER_MARGIN
+}
+
+/// Derives the popup body and window height caps from the output's logical
+/// height (when known) minus the panel reserve, so the body only scrolls when
+/// its content genuinely exceeds what the output can show.
+#[must_use]
+pub fn popup_height_budget(
+    output_logical_height: Option<f32>,
+    panel_reserve: f32,
+) -> PopupHeightBudget {
+    let max_window_height = match output_logical_height {
+        Some(height) if height.is_finite() && height > 0.0 => {
+            let reserve = if panel_reserve.is_finite() {
+                panel_reserve.max(0.0)
+            } else {
+                0.0
+            };
+            (height - reserve).clamp(POPUP_MIN_HEIGHT, POPUP_WINDOW_MAX_HEIGHT)
+        }
+        _ => POPUP_FALLBACK_MAX_HEIGHT,
+    };
+    let max_body_height = (max_window_height - POPUP_CHROME_HEIGHT).max(POPUP_MIN_BODY_HEIGHT);
+    PopupHeightBudget {
+        max_window_height,
+        max_body_height,
+    }
+}
+
+/// Logical height of a Wayland output from the primitives exposed by
+/// `OutputInfo`: the compositor-provided logical size when present, otherwise
+/// the current mode's physical height scaled down by the output scale factor.
+#[must_use]
+pub fn output_logical_height(
+    logical_size: Option<(i32, i32)>,
+    current_mode_physical: Option<(i32, i32)>,
+    scale_factor: i32,
+) -> Option<f32> {
+    if let Some((width, height)) = logical_size
+        && width > 0
+        && height > 0
+    {
+        return Some(height as f32);
+    }
+    let (_, height) = current_mode_physical?;
+    if height <= 0 {
+        return None;
+    }
+    let scale = if scale_factor > 0 {
+        scale_factor as f32
+    } else {
+        1.0
+    };
+    let logical = height as f32 / scale;
+    (logical.is_finite() && logical > 0.0).then_some(logical)
+}
+
+/// Whether an output event belongs to the output this applet's panel is on.
+/// `COSMIC_PANEL_OUTPUT` is set by cosmic-panel when spawning the applet; when
+/// it is unknown (manual launch, other shells) any output is accepted.
+#[must_use]
+pub fn output_matches_applet(output_name: Option<&str>, applet_output: &str) -> bool {
+    applet_output.is_empty() || output_name == Some(applet_output)
+}
+
 /// Id of the popup's scrollable, so switching tab can snap it back to the top.
 pub fn popup_scroll_id() -> cosmic::widget::Id {
     static ID: LazyLock<cosmic::widget::Id> =
@@ -56,6 +172,7 @@ pub fn view_popup<'a>(
     ui_state: &'a PopupUiState,
     active_view: PopupView,
     has_system_monitor: bool,
+    max_body_height: f32,
     theme: &Theme,
 ) -> Element<'a, Message> {
     let palette = UiPalette::from_theme(theme, config.color_mode, config.high_load_accent);
@@ -80,7 +197,7 @@ pub fn view_popup<'a>(
         .id(popup_scroll_id())
         .width(Length::Fill),
     )
-    .max_height(520.0)
+    .max_height(max_body_height)
     .width(Length::Fill);
 
     container(Column::new().spacing(6).push(header).push(scrolled))
@@ -1593,6 +1710,7 @@ fn view_settings<'a>(
 // ---------------------------------------------------------------------------
 
 fn card<'a>(content: impl Into<Element<'a, Message>>, palette: &UiPalette) -> Element<'a, Message> {
+    let palette = *palette;
     let bg = palette.card_bg;
     let border = palette.card_border;
     container(content)
@@ -1602,7 +1720,7 @@ fn card<'a>(content: impl Into<Element<'a, Message>>, palette: &UiPalette) -> El
             container::Style {
                 background: Some(Background::Color(bg)),
                 border: Border {
-                    radius: 10.0.into(),
+                    radius: palette.card_radius,
                     width: 1.0,
                     color: border,
                 },
@@ -1720,6 +1838,7 @@ fn legend_dot<'a>(label: &'static str, color: Color, palette: &UiPalette) -> Ele
 }
 
 fn load_chip<'a>(label: &'static str, value: f32, palette: &UiPalette) -> Element<'a, Message> {
+    let palette = *palette;
     let val = if value.is_finite() { value } else { 0.0 };
     let bg = palette.track_bg;
     container(
@@ -1741,7 +1860,7 @@ fn load_chip<'a>(label: &'static str, value: f32, palette: &UiPalette) -> Elemen
         container::Style {
             background: Some(Background::Color(bg)),
             border: Border {
-                radius: 6.0.into(),
+                radius: palette.tile_radius,
                 ..Border::default()
             },
             ..container::Style::default()
@@ -1755,6 +1874,7 @@ fn badge<'a>(label: &'a str, color: Color, palette: &UiPalette) -> Element<'a, M
 }
 
 fn badge_owned<'a>(label: String, color: Color, palette: &UiPalette) -> Element<'a, Message> {
+    let palette = *palette;
     let bg = Color { a: 0.14, ..color };
     let border = Color { a: 0.28, ..color };
     let text_color = if color == palette.fg_muted {
@@ -1773,7 +1893,7 @@ fn badge_owned<'a>(label: String, color: Color, palette: &UiPalette) -> Element<
         container::Style {
             background: Some(Background::Color(bg)),
             border: Border {
-                radius: 5.0.into(),
+                radius: palette.badge_radius,
                 width: 1.0,
                 color: border,
             },
@@ -1791,6 +1911,7 @@ fn pill_button<'a>(
     accent: Option<Color>,
     padding: Padding,
 ) -> Element<'a, Message> {
+    let palette = *palette;
     let fg = palette.fg;
     let tint = accent.unwrap_or(palette.accent);
     let selected_bg = Color { a: 0.20, ..tint };
@@ -1824,7 +1945,7 @@ fn pill_button<'a>(
                 background,
                 text_color: fg,
                 border: Border {
-                    radius: 6.0.into(),
+                    radius: palette.pill_radius,
                     width: if selected { 1.0 } else { 0.0 },
                     color: if selected {
                         selected_border
@@ -1859,6 +1980,7 @@ fn reorder_button<'a>(
 }
 
 fn hover_row_class(palette: &UiPalette, tinted: bool) -> IcedButtonClass {
+    let palette = *palette;
     let fg = palette.fg;
     let base_bg = if tinted {
         palette.track_bg
@@ -1882,7 +2004,7 @@ fn hover_row_class(palette: &UiPalette, tinted: bool) -> IcedButtonClass {
             background,
             text_color: fg,
             border: Border {
-                radius: 6.0.into(),
+                radius: palette.nav_radius,
                 width: if tinted { 1.0 } else { 0.0 },
                 color: if tinted {
                     border_col
@@ -1979,6 +2101,8 @@ mod tests {
         let empty = MetricsSnapshot::default();
         let mut ui_state = PopupUiState::default();
 
+        let max_body_height = popup_height_budget(None, 0.0).max_body_height;
+
         // Empty snapshot across every tab and settings.
         for &m in ModuleKind::all() {
             let _ = view_popup(
@@ -1987,6 +2111,7 @@ mod tests {
                 &ui_state,
                 PopupView::Module(m),
                 false,
+                max_body_height,
                 &theme,
             );
         }
@@ -1996,6 +2121,7 @@ mod tests {
             &ui_state,
             PopupView::Settings,
             false,
+            max_body_height,
             &theme,
         );
 
@@ -2104,9 +2230,99 @@ mod tests {
 
         let light = Theme::light();
         for &m in ModuleKind::all() {
-            let _ = view_popup(&pop, &config, &ui_state, PopupView::Module(m), true, &light);
+            let _ = view_popup(
+                &pop,
+                &config,
+                &ui_state,
+                PopupView::Module(m),
+                true,
+                max_body_height,
+                &light,
+            );
         }
-        let _ = view_popup(&pop, &config, &ui_state, PopupView::Settings, true, &light);
+        let _ = view_popup(
+            &pop,
+            &config,
+            &ui_state,
+            PopupView::Settings,
+            true,
+            max_body_height,
+            &light,
+        );
+    }
+
+    #[test]
+    fn popup_budget_uses_the_output_height_below_the_libcosmic_ceiling() {
+        // A 768 px-tall output with a 60 px panel reserve leaves 708 px for
+        // the popup window, and the body gets the rest after the chrome.
+        let budget = popup_height_budget(Some(768.0), 60.0);
+        assert_eq!(budget.max_window_height, 708.0);
+        assert_eq!(budget.max_body_height, 652.0);
+
+        // It scales with larger outputs, up to libcosmic's popup_container
+        // autosize ceiling of 1000 px.
+        let tall = popup_height_budget(Some(1440.0), 60.0);
+        assert_eq!(tall.max_window_height, POPUP_WINDOW_MAX_HEIGHT);
+        assert_eq!(tall.max_body_height, 1000.0 - POPUP_CHROME_HEIGHT);
+        assert!(tall.max_body_height > 520.0);
+
+        // Unknown output heights keep the previous 800 px fallback, whose body
+        // is still larger than the old 520 px hard cap.
+        let unknown = popup_height_budget(None, 60.0);
+        assert_eq!(unknown.max_window_height, 800.0);
+        assert!(unknown.max_body_height > 520.0);
+
+        // Degenerate outputs fall back instead of collapsing the scrollable.
+        for height in [Some(0.0), Some(-10.0), Some(f32::NAN), Some(f32::INFINITY)] {
+            assert_eq!(
+                popup_height_budget(height, 60.0).max_window_height,
+                POPUP_FALLBACK_MAX_HEIGHT
+            );
+        }
+        let tiny = popup_height_budget(Some(200.0), 60.0);
+        assert_eq!(tiny.max_window_height, POPUP_MIN_HEIGHT);
+        assert_eq!(tiny.max_body_height, POPUP_MIN_BODY_HEIGHT);
+    }
+
+    #[test]
+    fn panel_reserve_only_subtracts_a_bar_on_horizontal_panels() {
+        // Horizontal panel: icon 20 + two 10 px paddings + 8 px panel padding
+        // + 12 px popup margin.
+        assert_eq!(panel_reserve_height(true, 20.0, 10.0), 60.0);
+        // Vertical panel consumes width, only the popup margin remains.
+        assert_eq!(panel_reserve_height(false, 20.0, 10.0), 12.0);
+        // Non-finite geometry never produces a NaN reserve.
+        assert!(panel_reserve_height(true, f32::NAN, f32::NAN).is_finite());
+    }
+
+    #[test]
+    fn output_logical_height_prefers_logical_size_and_falls_back_to_mode() {
+        assert_eq!(
+            output_logical_height(Some((1920, 1080)), Some((2560, 1440)), 2),
+            Some(1080.0)
+        );
+        // Older compositors may omit xdg_output: scale the current mode.
+        assert_eq!(
+            output_logical_height(None, Some((3840, 2160)), 2),
+            Some(1080.0)
+        );
+        assert_eq!(
+            output_logical_height(None, Some((1920, 1080)), 0),
+            Some(1080.0)
+        );
+        // Invalid data yields no height rather than a zero budget.
+        assert_eq!(output_logical_height(None, None, 1), None);
+        assert_eq!(output_logical_height(Some((0, 0)), Some((0, 0)), 1), None);
+    }
+
+    #[test]
+    fn output_matching_uses_the_panel_output_name_when_known() {
+        assert!(output_matches_applet(Some("DP-1"), "DP-1"));
+        assert!(!output_matches_applet(Some("HDMI-A-1"), "DP-1"));
+        assert!(!output_matches_applet(None, "DP-1"));
+        // Without COSMIC_PANEL_OUTPUT accept the first output we learn about.
+        assert!(output_matches_applet(Some("DP-1"), ""));
+        assert!(output_matches_applet(None, ""));
     }
 
     #[test]
