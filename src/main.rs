@@ -3,6 +3,7 @@
 mod config;
 mod format;
 mod message;
+mod metrics;
 
 use libc as _;
 use nvml_wrapper as _;
